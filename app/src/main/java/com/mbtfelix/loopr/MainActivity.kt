@@ -1,3 +1,8 @@
+/*
+ * Loopr - Offline Vertical Gallery
+ * Copyright (C) 2026 Mohammad Bayzed (github.com/mbtfelix)
+ * Licensed under GNU GPLv3 (Dual-license available). See LICENSE for details.
+ */
 package com.mbtfelix.loopr
 
 import android.Manifest
@@ -2051,7 +2056,11 @@ private fun SettingsTabScreen(
                 FilterChip(
                     selected = isSelected,
                     onClick = { onToggleAudioFormat(format) },
-                    label = { Text(format.uppercase(), fontSize = 12.sp) },
+                    Text(
+                        text = format.uppercase(),
+                        fontSize = 12.sp
+                    )
+                },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = selectedProfile.primary,
                         selectedLabelColor = Color.Black,
@@ -2060,6 +2069,51 @@ private fun SettingsTabScreen(
                     )
                 )
             }
+        }
+
+        Text(
+            text = "License & About",
+            color = selectedProfile.primary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 12.dp)
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(cardColor)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Loopr v1.0",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Copyright (C) 2026 Mohammad Bayzed",
+                color = Color.White.copy(alpha = 0.8f),
+                fontSize = 12.sp
+            )
+            Text(
+                text = "Licensed under GNU GPLv3 (Dual-license available)",
+                color = selectedProfile.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "Free & open-source under GPLv3. Commercial/private licensing available from the copyright holder.",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 12.sp
+            )
+            Text(
+                text = "github.com/mbtfelix",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 12.sp
+            )
         }
     }
 }
