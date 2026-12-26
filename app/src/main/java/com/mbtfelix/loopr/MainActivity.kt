@@ -2056,11 +2056,12 @@ private fun SettingsTabScreen(
                 FilterChip(
                     selected = isSelected,
                     onClick = { onToggleAudioFormat(format) },
-                    Text(
-                        text = format.uppercase(),
-                        fontSize = 12.sp
-                    )
-                },
+                    label = {
+                        Text(
+                            text = format.uppercase(),
+                            fontSize = 12.sp
+                        )
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = selectedProfile.primary,
                         selectedLabelColor = Color.Black,
