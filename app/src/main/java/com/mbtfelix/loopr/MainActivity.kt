@@ -18,12 +18,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,11 +73,10 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
@@ -91,6 +99,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -149,32 +158,32 @@ private enum class ColorProfile(
 ) {
     MONOCHROME(
         displayName = "Monochrome",
-        primary = Color.White,
+        primary = Color(0xFFDDDDDD),
         accent = Color.Gray,
         surface = Color(0xFF121212)
     ),
     SUNSET(
         displayName = "Sunset",
-        primary = Color(0xFFFF3366),
+        primary = Color(0xFFFF6941),
         accent = Color(0xFFFF7B00),
         surface = Color(0xFF16101E),
         gradientColors = listOf(Color(0xFFFF3366), Color(0xFFFF7B00), Color(0xFF7B2CBF))
     ),
     CYBERPUNK(
         displayName = "Cyberpunk",
-        primary = Color(0xFF00F0FF),
+        primary = Color(0xFFC74EE5),
         accent = Color(0xFFFF007F),
         surface = Color(0xFF0D0814)
     ),
     FOREST(
         displayName = "Forest",
-        primary = Color(0xFF88B04B),
+        primary = Color(0xFF82AD59),
         accent = Color(0xFF2F4F3A),
         surface = Color(0xFF0F1711)
     ),
     OCEANIC(
         displayName = "Oceanic",
-        primary = Color(0xFF00B4D8),
+        primary = Color(0xFF00A9D6),
         accent = Color(0xFF0077B6),
         surface = Color(0xFF0A1128)
     )
@@ -218,9 +227,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawableResource(android.R.color.black)
         setContent {
-            MaterialTheme {
-                LooprApp()
-            }
+            LooprApp()
         }
     }
 }
@@ -382,12 +389,42 @@ private fun LooprApp() {
         prefs.edit().putStringSet(KEY_SAVED_ITEMS, updated).apply()
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(appBackground),
-        contentAlignment = Alignment.Center
-    ) {
+    var lastFullScreenItem by remember { mutableStateOf<FeedItem?>(null) }
+    LaunchedEffect(fullScreenItem) {
+        if (fullScreenItem != null) {
+            lastFullScreenItem = fullScreenItem
+        }
+    }
+
+    val animatedPrimary by animateColorAsState(
+        targetValue = selectedProfile.primary,
+        animationSpec = tween(durationMillis = 300),
+        label = "theme_primary"
+    )
+    val animatedBackground by animateColorAsState(
+        targetValue = appBackground,
+        animationSpec = tween(durationMillis = 300),
+        label = "theme_background"
+    )
+
+    val colorScheme = remember(animatedPrimary, animatedBackground) {
+        darkColorScheme(
+            primary = animatedPrimary,
+            onPrimary = Color.Black,
+            background = animatedBackground,
+            onBackground = Color.White,
+            surface = animatedBackground,
+            onSurface = Color.White
+        )
+    }
+
+    MaterialTheme(colorScheme = colorScheme) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(animatedBackground),
+            contentAlignment = Alignment.Center
+        ) {
         when {
             !hasPermission -> {
                 Button(onClick = { permissionLauncher.launch(requiredPermissions) }) {
@@ -456,7 +493,12 @@ private fun LooprApp() {
                             savedKeys = savedItems,
                             likedKeys = favorites,
                             profile = selectedProfile,
-                            onItemClick = { fullScreenItem = it }
+                            onItemClick = { fullScreenItem = it },
+                            onBrowseReels = {
+                                coroutineScope.launch {
+                                    mainPagerState.animateScrollToPage(AppTab.REELS.ordinal)
+                                }
+                            }
                         )
                         AppTab.SETTINGS -> SettingsTabScreen(
                             selectedProfile = selectedProfile,
@@ -527,14 +569,22 @@ private fun LooprApp() {
                         .padding(bottom = 14.dp)
                 )
 
-                fullScreenItem?.let { item ->
-                    FullScreenItemOverlay(
-                        item = item,
-                        isMuted = isMuted,
-                        onClose = { fullScreenItem = null }
-                    )
+                AnimatedVisibility(
+                    visible = fullScreenItem != null,
+                    enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
+                    exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.96f, animationSpec = tween(180))
+                ) {
+                    val overlayItem = fullScreenItem ?: lastFullScreenItem
+                    overlayItem?.let { item ->
+                        FullScreenItemOverlay(
+                            item = item,
+                            isMuted = isMuted,
+                            onClose = { fullScreenItem = null }
+                        )
+                    }
                 }
             }
+        }
         }
     }
 }
@@ -548,48 +598,96 @@ private fun FloatingBottomPillBar(
     modifier: Modifier = Modifier
 ) {
     val tabs = listOf(
-        Triple(AppTab.FEED, Icons.Filled.Home, Icons.Outlined.Home),
-        Triple(AppTab.REELS, Icons.Filled.PlayCircle, Icons.Outlined.PlayCircleOutline),
-        Triple(AppTab.SAVED, Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder),
-        Triple(AppTab.SETTINGS, Icons.Filled.Settings, Icons.Outlined.Settings)
+        AppTab.FEED,
+        AppTab.REELS,
+        AppTab.SAVED,
+        AppTab.SETTINGS
     )
 
     val containerColor = if (amoledMode) Color.Black else profile.surface.copy(alpha = 0.92f)
     val baseModifier = modifier
-        .clip(RoundedCornerShape(32.dp))
+        .height(62.dp)
+        .clip(RoundedCornerShape(36.dp))
         .background(containerColor)
     val styledModifier = if (amoledMode) {
-        baseModifier.border(1.dp, Color(0xFF2A2A2A), RoundedCornerShape(32.dp))
+        baseModifier.border(1.dp, Color(0xFF2A2A2A), RoundedCornerShape(36.dp))
     } else {
         baseModifier
     }
 
     Row(
-        modifier = styledModifier.padding(horizontal = 18.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = styledModifier
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = 0.8f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for ((tab, filledIcon, outlinedIcon) in tabs) {
+        for (tab in tabs) {
             val isSelected = currentTab == tab
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            val label = when (tab) {
+                AppTab.FEED -> "Home"
+                AppTab.REELS -> "Reels"
+                AppTab.SAVED -> "Saved"
+                AppTab.SETTINGS -> "Settings"
+            }
+            val outlinedIcon = when (tab) {
+                AppTab.FEED -> Icons.Outlined.Home
+                AppTab.REELS -> Icons.Outlined.PlayCircleOutline
+                AppTab.SAVED -> Icons.Outlined.BookmarkBorder
+                AppTab.SETTINGS -> Icons.Outlined.Settings
+            }
+            val pillColor by animateColorAsState(
+                targetValue = if (isSelected) profile.primary.copy(alpha = 0.22f) else Color.Transparent,
+                animationSpec = tween(durationMillis = 220),
+                label = "nav_pill_bg"
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(pillColor)
                     .clickable { onSelectTab(tab) }
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = 0.8f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
+                    .padding(horizontal = if (isSelected) 22.dp else 14.dp)
             ) {
-                Icon(
-                    imageVector = if (isSelected) filledIcon else outlinedIcon,
-                    contentDescription = tab.name,
-                    tint = if (isSelected) profile.primary else Color.White.copy(alpha = 0.5f),
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) profile.primary else Color.Transparent)
-                )
+                AnimatedContent(
+                    targetState = isSelected,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.88f, animationSpec = tween(180))) togetherWith
+                            (fadeOut(tween(120)) + scaleOut(targetScale = 0.88f, animationSpec = tween(120)))
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "nav_tab_content"
+                ) { selected ->
+                    if (selected) {
+                        Text(
+                            text = label,
+                            color = profile.primary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    } else {
+                        Icon(
+                            imageVector = outlinedIcon,
+                            contentDescription = label,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -712,7 +810,7 @@ private fun FeedTabScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -731,12 +829,11 @@ private fun FeedTabScreen(
                 }
 
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(folderGroups.keys.toList()) { folder ->
                         val isSelected = selectedFolder == folder
-                        val firstItem = folderGroups[folder]?.firstOrNull()
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.clickable {
@@ -745,14 +842,14 @@ private fun FeedTabScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(62.dp)
+                                    .size(56.dp)
                                     .clip(CircleShape)
                                     .border(
                                         width = if (isSelected) 3.dp else 2.dp,
                                         brush = ringBrush,
                                         shape = CircleShape
                                     )
-                                    .padding(4.dp)
+                                    .padding(3.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF1A1A1A)),
                                 contentAlignment = Alignment.Center
@@ -760,11 +857,11 @@ private fun FeedTabScreen(
                                 Text(
                                     text = folder.firstOrNull()?.uppercase() ?: "G",
                                     color = Color.White,
-                                    fontSize = 20.sp,
+                                    fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = folder,
                                 color = if (isSelected) profile.primary else Color.White.copy(alpha = 0.75f),
@@ -804,7 +901,7 @@ private fun FeedTabScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -834,11 +931,7 @@ private fun FeedTabScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val subtitle = when {
-                            item is FeedItem.PhotoReel && !item.musicTitle.isNullOrBlank() -> "♪ ${item.musicTitle}"
-                            item.title.isNotBlank() -> item.title
-                            else -> null
-                        }
+                        val subtitle = item.title.takeIf { it.isNotBlank() }
                         if (subtitle != null) {
                             Text(
                                 text = subtitle,
@@ -858,11 +951,13 @@ private fun FeedTabScreen(
                     }
                 }
 
-                // Edge-to-edge media box
+                // Rounded media card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .aspectRatio(4f / 5f)
+                        .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black)
                         .pointerInput(key) {
                             detectTapGestures(
@@ -956,11 +1051,27 @@ private fun FeedTabScreen(
                     ),
                     label = "feed_heart_btn"
                 )
+                var saveBounce by remember(key) { mutableStateOf(false) }
+                LaunchedEffect(isSaved) {
+                    if (isSaved) {
+                        saveBounce = true
+                        delay(160L)
+                        saveBounce = false
+                    }
+                }
+                val saveScale by animateFloatAsState(
+                    targetValue = if (saveBounce) 1.3f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "feed_save_btn"
+                )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1005,7 +1116,8 @@ private fun FeedTabScreen(
                         Icon(
                             imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                             contentDescription = "Save",
-                            tint = if (isSaved) profile.primary else Color.White
+                            tint = if (isSaved) profile.primary else Color.White,
+                            modifier = Modifier.graphicsLayer(scaleX = saveScale, scaleY = saveScale)
                         )
                     }
                 }
@@ -1017,6 +1129,27 @@ private fun FeedTabScreen(
                         .padding(horizontal = 16.dp, vertical = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    if (item is FeedItem.PhotoReel && !item.musicTitle.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = profile.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = item.musicTitle,
+                                color = profile.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     val captionText = buildAnnotatedString {
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
                             append(folderLabel)
@@ -1100,7 +1233,7 @@ private fun InlineVideoCard(
         MinimalVideoScrubBar(
             exoPlayer = exoPlayer,
             isActive = isActive,
-            accentColor = Color.White,
+            accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
@@ -1114,7 +1247,7 @@ private fun InlineVideoCard(
                 ),
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(12.dp)
+                    .padding(start = 12.dp, bottom = 28.dp)
             ) {
                 Text("Watch Full", fontSize = 12.sp)
             }
@@ -1427,12 +1560,17 @@ private fun ReelsTabScreen(
             )
         }
 
-        if (isFastForward) {
+        AnimatedVisibility(
+            visible = isFastForward,
+            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.9f, animationSpec = tween(150)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.9f, animationSpec = tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 16.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 16.dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color.Black.copy(alpha = 0.65f))
                     .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -1450,22 +1588,30 @@ private fun ReelsTabScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(90.dp)
+                .height(110.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)
+                        listOf(
+                            Color.Black.copy(alpha = 0.58f),
+                            Color.Black.copy(alpha = 0.25f),
+                            Color.Transparent
+                        )
                     )
                 )
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(300.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                        listOf(
+                            Color.Transparent,
+                            Color.Black.copy(alpha = 0.35f),
+                            Color.Black.copy(alpha = 0.85f)
+                        )
                     )
                 )
         )
@@ -1493,12 +1639,37 @@ private fun ReelsTabScreen(
                     )
                 )
             )
-            IconButton(onClick = { showAutoScrollSheet = true }) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Auto-scroll settings",
-                    tint = Color.White
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AnimatedVisibility(
+                    visible = autoScrollEnabled,
+                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = tween(180)),
+                    exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.85f, animationSpec = tween(150))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(profile.primary.copy(alpha = 0.22f))
+                            .border(1.dp, profile.primary, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Auto",
+                            color = profile.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                IconButton(onClick = { showAutoScrollSheet = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Auto-scroll settings",
+                        tint = Color.White
+                    )
+                }
             }
         }
 
@@ -1529,7 +1700,10 @@ private fun ReelsTabScreen(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 76.dp, bottom = 84.dp),
+                    .padding(start = 16.dp, end = 72.dp, bottom = 108.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -1560,7 +1734,8 @@ private fun ReelsTabScreen(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(shadow = textShadow)
+                        style = TextStyle(shadow = textShadow),
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Box(
                         modifier = Modifier
@@ -1665,60 +1840,95 @@ private fun ReelsTabScreen(
             ),
             label = "reels_heart_btn"
         )
+        var reelsSaveBounce by remember(currentKey) { mutableStateOf(false) }
+        LaunchedEffect(isSaved) {
+            if (isSaved) {
+                reelsSaveBounce = true
+                delay(160L)
+                reelsSaveBounce = false
+            }
+        }
+        val reelsSaveScale by animateFloatAsState(
+            targetValue = if (reelsSaveBounce) 1.3f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "reels_save_btn"
+        )
 
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 12.dp, bottom = 84.dp),
+                .padding(end = 12.dp, bottom = 108.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            IconButton(onClick = { currentItem?.let(onToggleFavorite) }) {
+            val actionBackdrop = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.42f))
+            IconButton(
+                onClick = { currentItem?.let(onToggleFavorite) },
+                modifier = actionBackdrop
+            ) {
                 Icon(
                     imageVector = if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Love",
                     tint = if (isLoved) LOVE_RED else Color.White,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(24.dp)
                         .graphicsLayer(scaleX = reelsHeartScale, scaleY = reelsHeartScale)
                 )
             }
-            IconButton(onClick = { currentItem?.let(onShare) }) {
+            IconButton(
+                onClick = { currentItem?.let(onShare) },
+                modifier = actionBackdrop
+            ) {
                 Icon(
                     imageVector = Icons.Default.Share,
                     contentDescription = "Share",
                     tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            IconButton(onClick = { currentItem?.let(onToggleSave) }) {
+            IconButton(
+                onClick = { currentItem?.let(onToggleSave) },
+                modifier = actionBackdrop
+            ) {
                 Icon(
                     imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     contentDescription = "Save",
                     tint = if (isSaved) profile.primary else Color.White,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer(scaleX = reelsSaveScale, scaleY = reelsSaveScale)
                 )
             }
-            IconButton(onClick = onToggleMute) {
+            IconButton(
+                onClick = onToggleMute,
+                modifier = actionBackdrop
+            ) {
                 Icon(
                     imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
                     contentDescription = "Mute",
                     tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
             IconButton(
                 onClick = {
                     onShuffle()
                     coroutineScope.launch { pagerState.scrollToPage(0) }
-                }
+                },
+                modifier = actionBackdrop
             ) {
                 Icon(
                     imageVector = Icons.Default.Shuffle,
                     contentDescription = "Shuffle",
                     tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -1763,66 +1973,168 @@ private fun SavedTabScreen(
     savedKeys: Set<String>,
     likedKeys: Set<String>,
     profile: ColorProfile,
-    onItemClick: (FeedItem) -> Unit
+    onItemClick: (FeedItem) -> Unit,
+    onBrowseReels: () -> Unit
 ) {
     var showLiked by remember { mutableStateOf(false) }
-    val targetKeys = if (showLiked) likedKeys else savedKeys
-    val displayItems = remember(allItems, targetKeys) {
-        allItems.filter { feedItemKey(it) in targetKeys }
-    }
+
+    val savedBg by animateColorAsState(
+        targetValue = if (!showLiked) profile.primary else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "saved_tab_bg"
+    )
+    val likedBg by animateColorAsState(
+        targetValue = if (showLiked) profile.primary else Color.Transparent,
+        animationSpec = tween(durationMillis = 180),
+        label = "liked_tab_bg"
+    )
+    val savedText by animateColorAsState(
+        targetValue = if (!showLiked) Color.Black else Color.White.copy(alpha = 0.6f),
+        animationSpec = tween(durationMillis = 180),
+        label = "saved_tab_text"
+    )
+    val likedText by animateColorAsState(
+        targetValue = if (showLiked) Color.Black else Color.White.copy(alpha = 0.6f),
+        animationSpec = tween(durationMillis = 180),
+        label = "liked_tab_text"
+    )
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "Saved",
-                color = if (!showLiked) profile.primary else Color.White.copy(alpha = 0.5f),
-                fontWeight = if (!showLiked) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 16.sp,
+            Row(
                 modifier = Modifier
-                    .clickable { showLiked = false }
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-            Text(
-                text = "Liked",
-                color = if (showLiked) profile.primary else Color.White.copy(alpha = 0.5f),
-                fontWeight = if (showLiked) FontWeight.Bold else FontWeight.Normal,
-                fontSize = 16.sp,
-                modifier = Modifier
-                    .clickable { showLiked = true }
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(savedBg)
+                        .clickable { showLiked = false }
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Saved",
+                        color = savedText,
+                        fontWeight = if (!showLiked) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(likedBg)
+                        .clickable { showLiked = true }
+                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Liked",
+                        color = likedText,
+                        fontWeight = if (showLiked) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                }
+            }
         }
 
-        if (displayItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (showLiked) "No liked items yet" else "No saved items yet",
-                    color = Color.White.copy(alpha = 0.6f)
-                )
+        AnimatedContent(
+            targetState = showLiked,
+            transitionSpec = {
+                (fadeIn(tween(200)) + scaleIn(initialScale = 0.98f, animationSpec = tween(200))) togetherWith
+                    (fadeOut(tween(150)) + scaleOut(targetScale = 0.98f, animationSpec = tween(150)))
+            },
+            label = "saved_liked_switch"
+        ) { showingLiked ->
+            val targetKeys = if (showingLiked) likedKeys else savedKeys
+            val displayItems = remember(allItems, targetKeys) {
+                allItems.filter { feedItemKey(it) in targetKeys }
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 96.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(displayItems, key = { feedItemKey(it) }) { item ->
-                    SavedThumbnailCell(
-                        item = item,
-                        onClick = { onItemClick(item) }
-                    )
+
+            if (displayItems.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 96.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (showingLiked) Icons.Default.FavoriteBorder else Icons.Filled.Bookmark,
+                                contentDescription = null,
+                                tint = profile.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Text(
+                            text = if (showingLiked) "No liked items yet" else "No saved reels yet",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (showingLiked) {
+                                "Double-tap a clip or reel to like it."
+                            } else {
+                                "Bookmark a reel to find it later."
+                            },
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = onBrowseReels,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = profile.primary,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Text(
+                                text = "Browse reels",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 96.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(displayItems, key = { feedItemKey(it) }) { item ->
+                        SavedThumbnailCell(
+                            item = item,
+                            onClick = { onItemClick(item) }
+                        )
+                    }
                 }
             }
         }
@@ -1845,6 +2157,7 @@ private fun SavedThumbnailCell(item: FeedItem, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .aspectRatio(1f)
+            .clip(RoundedCornerShape(6.dp))
             .background(Color(0xFF1A1A1A))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -1889,6 +2202,12 @@ private fun SettingsTabScreen(
     onToggleAudioFormat: (String) -> Unit
 ) {
     val cardColor = if (amoledMode) Color(0xFF0A0A0A) else selectedProfile.surface.copy(alpha = 0.75f)
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardBorderModifier = if (amoledMode) {
+        Modifier.border(1.dp, Color(0xFF2A2A2A), cardShape)
+    } else {
+        Modifier
+    }
 
     Column(
         modifier = Modifier
@@ -1906,10 +2225,11 @@ private fun SettingsTabScreen(
         )
 
         Text(
-            text = "Appearance",
+            text = "APPEARANCE",
             color = selectedProfile.primary,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
             modifier = Modifier.padding(top = 4.dp)
         )
 
@@ -1954,137 +2274,188 @@ private fun SettingsTabScreen(
         }
 
         SettingsSwitchRow(
-            label = "AMOLED Mode (Pure Black)",
+            label = "Pure black background",
+            subtitle = "True black for deeper contrast",
             checked = amoledMode,
             cardColor = cardColor,
+            amoledMode = amoledMode,
             accentColor = selectedProfile.primary,
             onCheckedChange = onToggleAmoledMode
         )
 
         Text(
-            text = "Media Filters",
+            text = "REEL SOURCES",
             color = selectedProfile.primary,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
             modifier = Modifier.padding(top = 8.dp)
         )
 
         SettingsSwitchRow(
-            label = "Short Videos",
+            label = "Short videos",
+            subtitle = "Clips shorter than 10 minutes",
             checked = showShortVideos,
             cardColor = cardColor,
+            amoledMode = amoledMode,
             accentColor = selectedProfile.primary,
             onCheckedChange = onToggleShortVideos
         )
         SettingsSwitchRow(
-            label = "Movie Highlights",
+            label = "Movie highlights",
+            subtitle = "Key moments from longer videos",
             checked = showMovieHighlights,
             cardColor = cardColor,
+            amoledMode = amoledMode,
             accentColor = selectedProfile.primary,
             onCheckedChange = onToggleMovieHighlights
         )
         SettingsSwitchRow(
-            label = "Photo Reels",
+            label = "Photo reels",
+            subtitle = "Grouped slideshows from your photos",
             checked = showPhotoReels,
             cardColor = cardColor,
+            amoledMode = amoledMode,
             accentColor = selectedProfile.primary,
             onCheckedChange = onTogglePhotoReels
         )
         SettingsSwitchRow(
-            label = "Background MP3 Music on Photo Reels",
-            checked = enableReelMusic,
-            cardColor = cardColor,
-            accentColor = selectedProfile.primary,
-            onCheckedChange = onToggleReelMusic
-        )
-        SettingsSwitchRow(
-            label = "Exclude Screenshots",
+            label = "Exclude screenshots",
+            subtitle = "Hide screenshots from your feed and reels",
             checked = excludeScreenshots,
             cardColor = cardColor,
+            amoledMode = amoledMode,
             accentColor = selectedProfile.primary,
             onCheckedChange = onToggleExcludeScreenshots
         )
 
         Text(
-            text = "Music Vibe",
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 4.dp)
+            text = "PHOTO REELS",
+            color = selectedProfile.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(top = 8.dp)
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        SettingsSwitchRow(
+            label = "Background music",
+            subtitle = "Play local audio with photos",
+            checked = enableReelMusic,
+            cardColor = cardColor,
+            amoledMode = amoledMode,
+            accentColor = selectedProfile.primary,
+            onCheckedChange = onToggleReelMusic
+        )
+
+        AnimatedVisibility(
+            visible = enableReelMusic,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
         ) {
-            for (vibe in MusicVibe.entries) {
-                val isSelected = vibe == musicVibe
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isSelected) selectedProfile.primary else cardColor)
-                        .clickable { onSelectMusicVibe(vibe) }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Music mood",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = vibe.label,
-                        color = if (isSelected) Color.Black else Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
+                    for (vibe in MusicVibe.entries) {
+                        val isSelected = vibe == musicVibe
+                        val pillShape = RoundedCornerShape(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .background(if (isSelected) selectedProfile.primary else cardColor)
+                                .then(
+                                    if (!isSelected && amoledMode) {
+                                        Modifier.border(1.dp, Color(0xFF2A2A2A), pillShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { onSelectMusicVibe(vibe) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = vibe.label,
+                                color = if (isSelected) Color.Black else Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Audio formats",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val formats = listOf("mp3", "m4a", "flac", "wav", "ogg")
+                    items(formats) { format ->
+                        val isSelected = allowedAudioFormats.contains(format)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onToggleAudioFormat(format) },
+                            shape = RoundedCornerShape(12.dp),
+                            label = {
+                                Text(
+                                    text = format.uppercase(),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            },
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = if (amoledMode) Color(0xFF2A2A2A) else Color.White.copy(alpha = 0.14f),
+                                selectedBorderColor = selectedProfile.primary
+                            ),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = selectedProfile.primary,
+                                selectedLabelColor = Color.Black,
+                                containerColor = cardColor,
+                                labelColor = Color.White
+                            )
+                        )
+                    }
                 }
             }
         }
 
         Text(
-            text = "Eligible Audio Formats",
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val formats = listOf("mp3", "m4a", "flac", "wav", "ogg")
-            items(formats) { format ->
-                val isSelected = allowedAudioFormats.contains(format)
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onToggleAudioFormat(format) },
-                    label = {
-                        Text(
-                            text = format.uppercase(),
-                            fontSize = 12.sp
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = selectedProfile.primary,
-                        selectedLabelColor = Color.Black,
-                        containerColor = cardColor,
-                        labelColor = Color.White
-                    )
-                )
-            }
-        }
-
-        Text(
-            text = "License & About",
+            text = "ABOUT",
             color = selectedProfile.primary,
-            fontSize = 13.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 12.dp)
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(top = 10.dp)
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(cardShape)
                 .background(cardColor)
+                .then(cardBorderModifier)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -2125,18 +2496,47 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     cardColor: Color,
     accentColor: Color,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    amoledMode: Boolean = false
 ) {
+    val cardShape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(cardShape)
             .background(cardColor)
+            .then(
+                if (amoledMode) {
+                    Modifier.border(1.dp, Color(0xFF2A2A2A), cardShape)
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp
+                )
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -2159,20 +2559,26 @@ private fun FullScreenItemOverlay(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        when (item) {
-            is FeedItem.VideoClip -> InlineVideoCard(
-                uri = item.uri,
-                startTimeMs = 0L,
-                clipDurationMs = null,
-                isMuted = isMuted
-            )
-            is FeedItem.MovieHighlight -> InlineVideoCard(
-                uri = item.uri,
-                startTimeMs = item.startTimeMs,
-                clipDurationMs = item.clipDurationMs,
-                isMuted = isMuted
-            )
-            is FeedItem.PhotoReel -> InlinePhotoCarousel(uris = item.uris)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+        ) {
+            when (item) {
+                is FeedItem.VideoClip -> InlineVideoCard(
+                    uri = item.uri,
+                    startTimeMs = 0L,
+                    clipDurationMs = null,
+                    isMuted = isMuted
+                )
+                is FeedItem.MovieHighlight -> InlineVideoCard(
+                    uri = item.uri,
+                    startTimeMs = item.startTimeMs,
+                    clipDurationMs = item.clipDurationMs,
+                    isMuted = isMuted
+                )
+                is FeedItem.PhotoReel -> InlinePhotoCarousel(uris = item.uris)
+            }
         }
 
         IconButton(
@@ -2247,11 +2653,11 @@ private fun VideoClipPage(
         MinimalVideoScrubBar(
             exoPlayer = exoPlayer,
             isActive = isActive,
-            accentColor = Color.White,
+            accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 70.dp)
+                .padding(bottom = 86.dp)
         )
     }
 }
@@ -2313,11 +2719,11 @@ private fun MovieHighlightPage(
         MinimalVideoScrubBar(
             exoPlayer = exoPlayer,
             isActive = isActive,
-            accentColor = Color.White,
+            accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 70.dp)
+                .padding(bottom = 86.dp)
         )
     }
 }
@@ -2450,7 +2856,9 @@ private fun PhotoReelPage(
             state = horizontalPagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(bottom = 180.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(top = 56.dp, bottom = 112.dp)
         ) { photoIndex ->
             val photoUri = item.uris[photoIndex]
             var bitmap by remember(photoUri) { mutableStateOf(bitmapCache[photoUri]) }
